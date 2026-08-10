@@ -1,0 +1,86 @@
+{
+  "plugin_id": "com.overbuffer.jellyfin-watch-sync",
+  "version": "0.1.0",
+  "checksum": "__CHECKSUM__",
+  "silo_api_version": "v1",
+  "supported_platforms": [
+    {
+      "os": "linux",
+      "arch": "amd64"
+    },
+    {
+      "os": "linux",
+      "arch": "arm64"
+    },
+    {
+      "os": "darwin",
+      "arch": "arm64"
+    }
+  ],
+  "capabilities": [
+    {
+      "type": "watch_sync_provider.v1",
+      "id": "jellyfin",
+      "display_name": "Jellyfin",
+      "description": "Exports watched and unwatched state from each Silo profile to its Jellyfin account.",
+      "config_schema": [
+        {
+          "key": "jellyfin",
+          "title": "Your Jellyfin server",
+          "description": "Server for this Silo profile connection.",
+          "json_schema": "{\"type\":\"object\",\"additionalProperties\":false,\"properties\":{\"base_url\":{\"type\":\"string\",\"format\":\"uri\",\"pattern\":\"^https://\"}},\"required\":[\"base_url\"]}",
+          "required": true,
+          "admin_form": {
+            "fields": [
+              {
+                "key": "base_url",
+                "label": "Jellyfin URL",
+                "description": "Absolute HTTPS Jellyfin server URL.",
+                "control": "ADMIN_FORM_CONTROL_TEXT",
+                "required": true,
+                "validation": {
+                  "pattern": "^https://"
+                }
+              }
+            ],
+            "submit_label": "Connect Jellyfin"
+          }
+        }
+      ],
+      "watch_sync_provider": {
+        "auth_methods": [
+          "WATCH_SYNC_AUTH_METHOD_API_KEY"
+        ],
+        "export_watched": true,
+        "export_unwatched": true,
+        "import_watched": false,
+        "import_progress": false,
+        "supported_media_types": [
+          "WATCH_SYNC_MEDIA_TYPE_MOVIE",
+          "WATCH_SYNC_MEDIA_TYPE_EPISODE"
+        ],
+        "external_id_namespaces": [
+          "jellyfin",
+          "imdb",
+          "tmdb",
+          "tvdb"
+        ],
+        "max_batch_size": 25
+      }
+    }
+  ],
+  "category": "Integrations/Tracking",
+  "presentation": {
+    "display_name": "Jellyfin Watch Sync",
+    "summary": "Export watched state from Silo profiles to Jellyfin users.",
+    "description_markdown": "Uses Silo's host-owned watch-sync pipeline for encrypted per-profile credentials, durable desired-state delivery, retries, and reconciliation. The plugin is a stateless Jellyfin protocol adapter. Version 0.1 exports watched and unwatched state only.",
+    "setup_markdown": "Configure the Jellyfin server URL, then connect each Silo profile with a personal Jellyfin access token. Do not use a server-wide administrative API key: it does not identify a Jellyfin user. Connection reuse with History Imports is tracked upstream in Silo-Server/silo-server#584.",
+    "homepage_url": "https://github.com/Overbuffer/silo-jellyfin-watch-sync",
+    "source_url": "https://github.com/Overbuffer/silo-jellyfin-watch-sync",
+    "support_url": "https://github.com/Overbuffer/silo-jellyfin-watch-sync/issues",
+    "changelog_url": "https://github.com/Overbuffer/silo-jellyfin-watch-sync/releases",
+    "publisher_name": "Overbuffer",
+    "publisher_url": "https://github.com/Overbuffer",
+    "license_spdx": "MIT"
+  }
+}
