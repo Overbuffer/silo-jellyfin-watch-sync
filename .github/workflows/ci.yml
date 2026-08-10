@@ -8,9 +8,14 @@ on:
 permissions:
   contents: read
 
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
 jobs:
   test:
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
       - uses: actions/setup-go@924ae3a1cded613372ab5595356fb5720e22ba16 # v6
@@ -29,13 +34,12 @@ jobs:
           CGO_ENABLED: "0"
       - name: Validate embedded manifest
         run: go test -run TestManifestDeclaresExportOnlyAPIKeyProvider .
-      - name: Build release binaries
-        run: make build-all VERSION="$(jq -r '.version' manifest.json)"
+      - name: Build reproducible release assets
+        run: ./scripts/verify-release.sh "$(jq -r '.version' manifest.json)"
       - name: Generate repository index
         run: |
-          sha256sum dist/plugin-* > dist/checksums.txt
-          ./scripts/generate-repository-index.sh "$(jq -r '.version' manifest.json)" dist dist/repository.json
           jq -e '.plugins[0].manifest.plugin_id == "com.overbuffer.jellyfin-watch-sync"' dist/repository.json
+          (cd dist && sha256sum -c checksums.txt)
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
           name: plugin-build-${{ github.sha }}

@@ -19,7 +19,10 @@ import (
 	"google.golang.org/protobuf/types/known/durationpb"
 )
 
-const credentialSchemaVersion = "1"
+const (
+	credentialSchemaVersion = "1"
+	maxBatchSize            = 25
+)
 
 var version string
 
@@ -87,10 +90,7 @@ func (s *server) GetAccount(ctx context.Context, req *pluginv1.WatchSyncGetAccou
 		return &pluginv1.WatchSyncGetAccountResponse{Fault: faultFromError(err)}, nil
 	}
 	if user.ID != expectedUserID {
-		return &pluginv1.WatchSyncGetAccountResponse{Fault: &pluginv1.WatchSyncFault{
-			Code:        pluginv1.WatchSyncFaultCode_WATCH_SYNC_FAULT_CODE_PERMISSION_DENIED,
-			SafeMessage: "Jellyfin credential identity no longer matches this Silo profile connection",
-		}}, nil
+		return &pluginv1.WatchSyncGetAccountResponse{Fault: identityMismatchFault()}, nil
 	}
 	return &pluginv1.WatchSyncGetAccountResponse{Account: accountProto(user)}, nil
 }
@@ -99,9 +99,19 @@ func (s *server) ApplyEvents(ctx context.Context, req *pluginv1.WatchSyncApplyEv
 	if len(req.GetEvents()) == 0 {
 		return &pluginv1.WatchSyncApplyEventsResponse{}, nil
 	}
-	client, _, fault := s.authenticatedClient(req.GetContext())
+	if len(req.GetEvents()) > maxBatchSize {
+		return &pluginv1.WatchSyncApplyEventsResponse{Fault: invalidRequestFault(fmt.Errorf("watch-sync batch exceeds maximum of %d events", maxBatchSize))}, nil
+	}
+	client, expectedUserID, fault := s.authenticatedClient(req.GetContext())
 	if fault != nil {
 		return &pluginv1.WatchSyncApplyEventsResponse{Fault: fault}, nil
+	}
+	user, err := client.CurrentUser(ctx)
+	if err != nil {
+		return &pluginv1.WatchSyncApplyEventsResponse{Fault: faultFromError(err)}, nil
+	}
+	if user.ID != expectedUserID {
+		return &pluginv1.WatchSyncApplyEventsResponse{Fault: identityMismatchFault()}, nil
 	}
 
 	results := make([]*pluginv1.WatchSyncApplyResult, 0, len(req.GetEvents()))
@@ -280,6 +290,13 @@ func invalidRequestFault(err error) *pluginv1.WatchSyncFault {
 
 func unsupportedAuthFault() *pluginv1.WatchSyncFault {
 	return invalidRequestFault(errors.New("Jellyfin provider supports API-key exchange only"))
+}
+
+func identityMismatchFault() *pluginv1.WatchSyncFault {
+	return &pluginv1.WatchSyncFault{
+		Code:        pluginv1.WatchSyncFaultCode_WATCH_SYNC_FAULT_CODE_PERMISSION_DENIED,
+		SafeMessage: "Jellyfin credential identity no longer matches this Silo profile connection",
+	}
 }
 
 func providerBaseURL(config *pluginv1.WatchSyncProviderConfig) string {

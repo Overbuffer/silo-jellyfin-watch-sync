@@ -108,6 +108,8 @@ func TestApplyEventsMarksWatchedWithoutPlayCountIncrement(t *testing.T) {
 	postCalls := 0
 	upstream := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		switch {
+		case r.Method == http.MethodGet && r.URL.Path == "/Users/Me":
+			_ = json.NewEncoder(w).Encode(map[string]string{"Id": "user-1", "Name": "Alice"})
 		case r.Method == http.MethodGet && r.URL.Path == "/Items":
 			_ = json.NewEncoder(w).Encode(map[string]any{"Items": []map[string]any{{
 				"Id": "deadbeef", "Type": "Movie", "ProviderIds": map[string]string{"Tmdb": "42"},
@@ -134,6 +136,10 @@ func TestApplyEventsMarksWatchedWithoutPlayCountIncrement(t *testing.T) {
 func TestApplyEventsReturnsNoChangeForConvergedState(t *testing.T) {
 	mutationCalls := 0
 	upstream := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/Users/Me" {
+			_ = json.NewEncoder(w).Encode(map[string]string{"Id": "user-1", "Name": "Alice"})
+			return
+		}
 		if r.URL.Path != "/Items" {
 			mutationCalls++
 		}
@@ -157,6 +163,8 @@ func TestApplyEventsMarksUnwatchedForAuthenticatedUserOnly(t *testing.T) {
 			t.Fatal("plugin must not accept a target Jellyfin user ID")
 		}
 		switch {
+		case r.Method == http.MethodGet && r.URL.Path == "/Users/Me":
+			_ = json.NewEncoder(w).Encode(map[string]string{"Id": "user-1", "Name": "Alice"})
 		case r.Method == http.MethodGet && r.URL.Path == "/Items":
 			_ = json.NewEncoder(w).Encode(map[string]any{"Items": []map[string]any{{
 				"Id": "deadbeef", "Type": "Movie", "ProviderIds": map[string]string{"Tmdb": "42"},
@@ -187,9 +195,16 @@ func TestAuthenticatedClientRejectsFutureCredentialSchema(t *testing.T) {
 }
 
 func TestApplyEventsRejectsMediaWithoutStableID(t *testing.T) {
-	srv := &server{}
+	upstream := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path != "/Users/Me" {
+			t.Fatalf("unexpected request: %s %s", r.Method, r.URL)
+		}
+		_ = json.NewEncoder(w).Encode(map[string]string{"Id": "user-1", "Name": "Alice"})
+	}))
+	defer upstream.Close()
+	srv := &server{httpClient: upstream.Client()}
 	response, err := srv.ApplyEvents(context.Background(), &pluginv1.WatchSyncApplyEventsRequest{
-		Context: authenticatedContext("https://jellyfin.example", "user-1"),
+		Context: authenticatedContext(upstream.URL, "user-1"),
 		Events: []*pluginv1.WatchSyncEvent{{
 			EventId:   "event-1",
 			Operation: pluginv1.WatchSyncOperation_WATCH_SYNC_OPERATION_MARK_WATCHED,
@@ -203,6 +218,37 @@ func TestApplyEventsRejectsMediaWithoutStableID(t *testing.T) {
 	if result.GetStatus() != pluginv1.WatchSyncApplyStatus_WATCH_SYNC_APPLY_STATUS_REJECTED ||
 		result.GetFault().GetCode() != pluginv1.WatchSyncFaultCode_WATCH_SYNC_FAULT_CODE_INVALID_REQUEST {
 		t.Fatalf("result = %#v", result)
+	}
+}
+
+func TestApplyEventsRejectsOversizedBatchBeforeNetwork(t *testing.T) {
+	request := watchedRequest("https://jellyfin.example")
+	request.Events = make([]*pluginv1.WatchSyncEvent, maxBatchSize+1)
+	response, err := (&server{}).ApplyEvents(context.Background(), request)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if response.GetFault().GetCode() != pluginv1.WatchSyncFaultCode_WATCH_SYNC_FAULT_CODE_INVALID_REQUEST {
+		t.Fatalf("fault = %#v", response.GetFault())
+	}
+}
+
+func TestApplyEventsRejectsIdentityChangeBeforeMutation(t *testing.T) {
+	mutationCalls := 0
+	upstream := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path != "/Users/Me" {
+			mutationCalls++
+		}
+		_ = json.NewEncoder(w).Encode(map[string]string{"Id": "user-2", "Name": "Mallory"})
+	}))
+	defer upstream.Close()
+	srv := &server{httpClient: upstream.Client()}
+	response, err := srv.ApplyEvents(context.Background(), watchedRequest(upstream.URL))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if response.GetFault().GetCode() != pluginv1.WatchSyncFaultCode_WATCH_SYNC_FAULT_CODE_PERMISSION_DENIED || mutationCalls != 0 {
+		t.Fatalf("response=%#v mutationCalls=%d", response, mutationCalls)
 	}
 }
 
