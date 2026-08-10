@@ -60,10 +60,18 @@ above pass and a signed-off release exists.
 
 1. Download `checksums.txt`, `repository.json`, and the binary or deterministic
    archive matching the host from the same GitHub release.
-2. Verify the artifact before use:
+2. Verify the selected artifact before use. On Linux:
 
    ```sh
-   sha256sum -c checksums.txt --ignore-missing
+   artifact=plugin-linux-amd64
+   grep " $artifact$" checksums.txt | sha256sum -c -
+   ```
+
+   On macOS:
+
+   ```sh
+   artifact=plugin-darwin-arm64
+   grep " $artifact$" checksums.txt | shasum -a 256 -c -
    ```
 
 3. In Silo's admin Plugin Hub, open **Manage sources → Advanced** and add the

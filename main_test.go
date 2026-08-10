@@ -26,6 +26,9 @@ func TestManifestDeclaresExportOnlyAPIKeyProvider(t *testing.T) {
 	if capability.GetImportWatched() || capability.GetImportProgress() {
 		t.Fatal("unimplemented import was advertised")
 	}
+	if capability.GetMaxBatchSize() != maxBatchSize {
+		t.Fatalf("manifest max batch size = %d, handler limit = %d", capability.GetMaxBatchSize(), maxBatchSize)
+	}
 	methods := capability.GetAuthMethods()
 	if len(methods) != 1 || methods[0] != pluginv1.WatchSyncAuthMethod_WATCH_SYNC_AUTH_METHOD_API_KEY {
 		t.Fatalf("auth methods = %#v", methods)
